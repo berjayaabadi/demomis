@@ -1,0 +1,91 @@
+name: Build & Deploy (newmis)
+
+# Build frontend lalu deploy ke folder production `newmis`.
+# Berjalan di SELF-HOSTED RUNNER yang dipasang langsung di server Laragon,
+# jadi deploy = salin file lokal (tanpa SSH/scp/port forwarding).
+#
+# Target diatur di blok `env` di bawah (DEPLOY_BASE & DEPLOY_PATH).
+# Untuk deploy uji coba, arahkan keduanya ke folder dummy, mis:
+#   DEPLOY_BASE -> /dummynewmis/
+#   DEPLOY_PATH -> C:\laragon\www\dummynewmis
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: {}
+
+# Cegah dua deploy berjalan bersamaan; batalkan yang lama jika ada push baru.
+concurrency:
+  group: deploy-newmis
+  cancel-in-progress: true
+
+env:
+  # Base path aplikasi -> prefix asset, React Router basename, dan semua
+  # import.meta.env.BASE_URL. HARUS cocok dengan nama folder tujuan.
+  # Sertakan slash depan & belakang.
+  DEPLOY_BASE: /newmis/
+  # Folder tujuan di server (path Windows lokal). TANPA slash akhir.
+  DEPLOY_PATH: C:\laragon\www\newmis
+
+jobs:
+  build-and-deploy:
+    # Jalankan di runner yang Anda pasang di server (label default Windows).
+    runs-on: [self-hosted, windows]
+
+    # Semua step `run` pakai Windows PowerShell (pasti ada di Server 2016).
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        # setup-node otomatis mengunduh Node 22 di runner (tak perlu pra-install).
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (base ${{ env.DEPLOY_BASE }})
+        # `npm run build` = `tsc -b && vite build`. Argumen setelah `--`
+        # diteruskan ke vite build, meng-override `base` di vite.config.ts
+        # hanya untuk build ini (kode sumber tidak diubah).
+        run: npm run build -- --base=$env:DEPLOY_BASE
+
+      - name: Generate .htaccess (SPA routing)
+        # Semua path non-file diarahkan ke index.html.
+        # RewriteBase harus sama dengan DEPLOY_BASE.
+        run: |
+          $content = @"
+          Options -MultiViews
+          RewriteEngine On
+          RewriteBase $env:DEPLOY_BASE
+
+          RewriteCond %{REQUEST_FILENAME} !-f
+          RewriteCond %{REQUEST_FILENAME} !-d
+          RewriteRule ^ index.html [QSA,L]
+          "@
+          Set-Content -Path "dist\.htaccess" -Value $content -Encoding ascii
+          Write-Host "----- dist\.htaccess -----"
+          Get-Content "dist\.htaccess"
+
+      - name: Deploy (mirror ke folder tujuan)
+        # robocopy /MIR = mirror: menyalin semua isi dist -> DEPLOY_PATH
+        # dan menghapus file usang di tujuan (setara rsync --delete).
+        # robocopy memakai exit code 0-7 = sukses, >=8 = gagal.
+        run: |
+          $src = "dist"
+          $dest = $env:DEPLOY_PATH
+          Write-Host "==> Mirror $src -> $dest"
+          robocopy $src $dest /MIR /NFL /NDL /NJH /NJS /NP
+          if ($LASTEXITCODE -ge 8) {
+            Write-Error "robocopy gagal (exit $LASTEXITCODE)"
+            exit $LASTEXITCODE
+          }
+          Write-Host "==> Selesai. Cek: http://<domain-atau-ip>$env:DEPLOY_BASE"
+          exit 0

@@ -1,0 +1,10 @@
+# Taruh file ini sebagai htdocs/newmis/.htaccess di server
+# Menangani React SPA routing agar semua path diarahkan ke index.html
+
+Options -MultiViews
+RewriteEngine On
+RewriteBase /newmis-new/
+
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [QSA,L]

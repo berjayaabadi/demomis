@@ -1,0 +1,8 @@
+# Taruh file ini sebagai htdocs/.htaccess di server
+# Meneruskan semua request /api/* ke CI4 di new_mis2026_backend
+
+RewriteEngine On
+
+# Proxy /api/* → CI4
+RewriteCond %{REQUEST_URI} ^/api/
+RewriteRule ^api/(.*)$ /new_mis2026_backend/index.php/$1 [L,QSA]
